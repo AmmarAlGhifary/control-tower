@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# tower: send a message straight into another agent's terminal, as if its user typed it.
+# Works with any agent that runs in a tmux pane (Claude Code, Codex, Gemini, Kimi, DeepSeek CLIs, ...).
+#
+#   tower callsign NAME [--force]   tag this pane as NAME (e.g. CONTROLLER, MAIN-DEV)
+#   tower send NAME [MESSAGE...]    deliver MESSAGE (or stdin) to NAME's pane and press Enter
+#         [--from NAME] [--no-enter] [--flat]
+#   tower who                       list callsigns
+#   tower whoami                    print this pane's callsign
+#   tower off                       drop this pane's callsign
+#
+# TOWER_TMUX overrides the tmux command, e.g. "tmux -L test".
+set -euo pipefail
+
+VERSION=0.1.0
+OPT=@tower_callsign
+read -r -a TMUX_CMD <<< "${TOWER_TMUX:-tmux}"
+
+main() {
+  local cmd="${1:-help}"
+  [ $# -gt 0 ] && shift
+  case "$cmd" in
+    callsign) cmd_callsign "$@" ;;
+    send) cmd_send "$@" ;;
+    who) cmd_who ;;
+    whoami) cmd_whoami ;;
+    off) cmd_off ;;
+    version|--version) echo "tower $VERSION" ;;
+    help|-h|--help) usage ;;
+    *) die "unknown command: $cmd (try: tower help)" ;;
+  esac
+}
+
+cmd_callsign() {
+  local name="" force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --force) force=1 ;;
+      -*) die "unknown option: $1" ;;
+      *) name="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$name" ] || die "usage: tower callsign NAME [--force]"
+  name="$(normalize "$name")"
+  local pane; pane="$(own_pane)"
+  local holder; holder="$(pane_of "$name")"
+  if [ -n "$holder" ] && [ "$holder" != "$pane" ]; then
+    [ "$force" = 1 ] || die "$name is already used by pane $holder (use --force to take it)"
+    tm set-option -p -u -t "$holder" "$OPT"
+  fi
+  tm set-option -p -t "$pane" "$OPT" "$name"
+  tm select-pane -t "$pane" -T "$name"
+  echo "callsign $name on pane $pane"
+}
+
+cmd_send() {
+  local to="" from="" enter=1 flat=0 msg="" have_msg=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from) [ $# -ge 2 ] || die "--from needs a name"; from="$2"; shift ;;
+      --no-enter) enter=0 ;;
+      --flat) flat=1 ;;
+      --) shift; break ;;
+      -*) die "unknown option: $1" ;;
+      *) if [ -z "$to" ]; then to="$1"; else break; fi ;;
+    esac
+    shift
+  done
+  [ -n "$to" ] || die "usage: tower send NAME [MESSAGE...]"
+  if [ $# -gt 0 ]; then msg="$*"; have_msg=1; fi
+  if [ "$have_msg" = 0 ]; then
+    [ -t 0 ] && die "no message: pass it as arguments or on stdin"
+    msg="$(cat)"
+  fi
+  [ -n "$msg" ] || die "empty message"
+
+  to="$(normalize "$to")"
+  local pane; pane="$(pane_of "$to")"
+  [ -n "$pane" ] || die "no pane with callsign $to (see: tower who)"
+  [ -n "$from" ] || from="$(own_callsign)"
+  [ -n "$from" ] || from="UNREGISTERED"
+  from="$(normalize "$from")"
+  [ "$pane" != "${TMUX_PANE:-}" ] || die "$to is this pane; not sending to yourself"
+
+  local text="[TOWER from $from] $msg"
+  [ "$flat" = 0 ] || text="$(printf '%s' "$text" | tr '\n' ' ')"
+
+  [ "$(tm display-message -p -t "$pane" '#{pane_in_mode}')" = 1 ] && tm send-keys -t "$pane" -X cancel
+  local buf="tower-$$"
+  printf '%s' "$text" | tm load-buffer -b "$buf" -
+  tm paste-buffer -p -d -b "$buf" -t "$pane"
+  if [ "$enter" = 1 ]; then
+    # Let the receiving TUI finish handling the paste before submitting it.
+    sleep "${TOWER_ENTER_DELAY:-0.4}"
+    tm send-keys -t "$pane" Enter
+  fi
+  echo "sent to $to ($pane)"
+}
+
+cmd_who() {
+  tm list-panes -a -F "#{$OPT}	#{pane_id}	#{pane_current_command}	#{pane_current_path}" \
+    | awk -F'\t' 'BEGIN { n = 0 } $1 != "" { printf "%-16s %-6s %-12s %s\n", $1, $2, $3, $4; n++ }
+                  END { if (n == 0) print "no callsigns registered" }'
+}
+
+cmd_whoami() {
+  local name; name="$(own_callsign)"
+  [ -n "$name" ] || die "this pane has no callsign (run: tower callsign NAME)"
+  echo "$name"
+}
+
+cmd_off() {
+  local pane; pane="$(own_pane)"
+  tm set-option -p -u -t "$pane" "$OPT"
+  echo "callsign removed from pane $pane"
+}
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+
+tm() { "${TMUX_CMD[@]}" "$@"; }
+
+die() { echo "tower: $*" >&2; exit 1; }
+
+normalize() {
+  local n; n="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  case "$n" in
+    ''|*[!A-Z0-9_-]*) die "callsign must use letters, digits, - or _: $1" ;;
+  esac
+  printf '%s' "$n"
+}
+
+own_pane() {
+  [ -n "${TMUX_PANE:-}" ] || die "not inside tmux (start the agent in a tmux pane)"
+  printf '%s' "$TMUX_PANE"
+}
+
+own_callsign() {
+  [ -n "${TMUX_PANE:-}" ] || return 0
+  tm display-message -p -t "$TMUX_PANE" "#{$OPT}" 2>/dev/null || true
+}
+
+pane_of() {
+  tm list-panes -a -F "#{pane_id}	#{$OPT}" 2>/dev/null \
+    | awk -F'\t' -v n="$1" '$2 == n { print $1; exit }'
+}
+
+main "$@"
