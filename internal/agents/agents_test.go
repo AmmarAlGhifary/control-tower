@@ -2,6 +2,7 @@ package agents
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/AmmarAlGhifary/control-tower/internal/proc"
@@ -27,9 +28,11 @@ func TestDetectAndName(t *testing.T) {
 		200: {"node", "/opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js"},
 		401: {"node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", "--model", "x"},
 	}
-	got := Detect(panes, tbl, func(pid int) []string { return argv[pid] })
+	spawned := map[string]Spawned{"%4": {Name: "helper", Kind: "codex", SpawnedBy: "Lead"}}
+	got := Detect(panes, tbl, func(pid int) []string { return argv[pid] }, spawned)
 
-	want := map[string]string{"Lead": "claude", "dev": "gemini", "pair.0": "codex", "pair.1": "codex"}
+	// %4 is a spawned split pane: it keeps its name, and pair.0 no longer shares its window with another detected agent.
+	want := map[string]string{"Lead": "claude", "dev": "gemini", "pair": "codex", "helper": "codex"}
 	if len(got) != len(want) {
 		t.Fatalf("got %d agents: %+v", len(got), got)
 	}
@@ -37,6 +40,15 @@ func TestDetectAndName(t *testing.T) {
 		if want[a.Name] != a.Kind {
 			t.Errorf("agent %s kind %s, want %s", a.Name, a.Kind, want[a.Name])
 		}
+	}
+
+	// Without the record, two agents share window "pair" and are named by pane index.
+	var names []string
+	for _, a := range Detect(panes, tbl, func(pid int) []string { return argv[pid] }, nil) {
+		names = append(names, a.Name)
+	}
+	if strings.Join(names, ",") != "Lead,dev,pair.0,pair.1" {
+		t.Errorf("names = %v", names)
 	}
 }
 

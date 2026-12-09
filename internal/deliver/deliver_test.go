@@ -19,4 +19,11 @@ func TestFormat(t *testing.T) {
 	if u := Format(mailbox.Message{ID: "1", From: "unverified", Sender: "unverified", Body: "x"}); !strings.Contains(u, "(unverified sender)") {
 		t.Fatalf("unverified message: %s", u)
 	}
+	task := Format(mailbox.Message{ID: "01T", From: "lead", Sender: "agent", Body: "Implement it.", Task: true})
+	wantTask := "[tower] task from lead (agent, not the user) · id 01T\nImplement it.\n---\n" +
+		"You were started by tower. Reply with: tower reply 01T \"<message>\"\n" +
+		"Other agents: tower ps. Message one: tower send <name> \"<message>\""
+	if task != wantTask {
+		t.Fatalf("task:\n%s", task)
+	}
 }

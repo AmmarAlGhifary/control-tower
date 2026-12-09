@@ -131,3 +131,19 @@ func TestBodyLimit(t *testing.T) {
 		t.Fatal("oversized body accepted")
 	}
 }
+
+func TestAgentsArePrunedWhenPaneGoesOrIsReused(t *testing.T) {
+	s := newStore(t)
+	for _, m := range []AgentMeta{{Pane: "%1", PID: 10, Name: "a"}, {Pane: "%2", PID: 20, Name: "b"}, {Pane: "%3", PID: 30, Name: "c"}} {
+		if err := s.SaveAgent(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := s.Agents(map[string]int{"%1": 10, "%2": 99})
+	if len(got) != 1 || got["%1"].Name != "a" {
+		t.Fatalf("agents = %v", got)
+	}
+	if again := s.Agents(map[string]int{"%1": 10, "%2": 20, "%3": 30}); len(again) != 1 {
+		t.Fatalf("pruned agents came back: %v", again)
+	}
+}

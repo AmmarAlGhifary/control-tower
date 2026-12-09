@@ -99,6 +99,64 @@ func (s Server) Paste(pane, text string, submitDelay time.Duration, enter bool) 
 	return err
 }
 
+// NewPane starts argv in a new pane and returns the pane's id and root pid. how is the tmux command
+// and its placement flags, such as {"new-window", "-a", "-t", "%3", "-n", "dev"} or
+// {"split-window", "-t", "%3"}; "-d" (keep focus), "-c cwd" and the output format are added here.
+func (s Server) NewPane(how []string, cwd string, argv []string) (string, int, error) {
+	args := append(append([]string{}, how...), "-d", "-P", "-F", "#{pane_id}\t#{pane_pid}")
+	if cwd != "" {
+		args = append(args, "-c", cwd)
+	}
+	out, err := s.Run(append(args, argv...)...)
+	if err != nil {
+		return "", 0, err
+	}
+	id, pidStr, _ := strings.Cut(out, "\t")
+	pid, _ := strconv.Atoi(pidStr)
+	return id, pid, nil
+}
+
+// HasSession reports whether a session exists.
+func (s Server) HasSession(name string) bool {
+	_, err := s.Run("has-session", "-t", "="+name)
+	return err == nil
+}
+
+// Alive reports whether a pane still exists.
+func (s Server) Alive(pane string) bool {
+	panes, err := s.Panes()
+	if err != nil {
+		return false
+	}
+	for _, p := range panes {
+		if p.ID == pane {
+			return true
+		}
+	}
+	return false
+}
+
+// TypeText types text literally into a pane, then presses Enter.
+func (s Server) TypeText(pane, text string) error {
+	if _, err := s.Run("send-keys", "-t", pane, "-l", text); err != nil {
+		return err
+	}
+	_, err := s.Run("send-keys", "-t", pane, "Enter")
+	return err
+}
+
+// SendKeys sends tmux key names, such as C-c, to a pane.
+func (s Server) SendKeys(pane string, keys ...string) error {
+	_, err := s.Run(append([]string{"send-keys", "-t", pane}, keys...)...)
+	return err
+}
+
+// KillPane closes a pane and ends its processes.
+func (s Server) KillPane(pane string) error {
+	_, err := s.Run("kill-pane", "-t", pane)
+	return err
+}
+
 // LeaveMode takes a pane out of copy mode (or any other mode) so pasted text reaches the program.
 func (s Server) LeaveMode(pane string) error {
 	_, err := s.Run("send-keys", "-X", "-t", pane, "cancel")

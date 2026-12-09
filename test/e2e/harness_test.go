@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -37,10 +38,11 @@ func TestMain(m *testing.M) {
 
 // world is a private tmux server plus a private tower state directory.
 type world struct {
-	t    *testing.T
-	tmux tmux.Server
-	dir  string
-	env  []string
+	t      *testing.T
+	dumped map[string]bool
+	tmux   tmux.Server
+	dir    string
+	env    []string
 }
 
 func newWorld(t *testing.T) *world {
@@ -57,7 +59,7 @@ func newWorld(t *testing.T) *world {
 		"TOWER_QUIET_MS=300",
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
-	w := &world{t: t, dir: dir, env: env, tmux: tmux.Server{Socket: sock, Config: "/dev/null", Env: env}}
+	w := &world{t: t, dumped: map[string]bool{}, dir: dir, env: env, tmux: tmux.Server{Socket: sock, Config: "/dev/null", Env: env}}
 	if _, err := w.tmux.Run("new-session", "-d", "-s", "main", "-n", "home", "-x", "160", "-y", "50", "sleep", "3600"); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +134,29 @@ func (w *world) tower(detached bool, args ...string) (string, string, int) {
 		w.t.Fatal(err)
 	}
 	return stdout.String(), stderr.String(), code
+}
+
+func (w *world) countLines(name string, re *regexp.Regexp) int {
+	n := 0
+	for _, l := range w.lines(name) {
+		if re.MatchString(l) {
+			n++
+		}
+	}
+	return n
+}
+
+// dumpOnFailure logs a fakeagent's log if the test fails.
+func (w *world) dumpOnFailure(name string) {
+	if w.dumped[name] {
+		return
+	}
+	w.dumped[name] = true
+	w.t.Cleanup(func() {
+		if w.t.Failed() {
+			w.t.Logf("%s log:\n%s", name, strings.Join(w.lines(name), "\n"))
+		}
+	})
 }
 
 func (w *world) eventually(what string, ok func() bool) {

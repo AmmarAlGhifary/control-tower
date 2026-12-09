@@ -247,7 +247,7 @@ func (e *env) psRows() []psRow {
 	var wg sync.WaitGroup
 	for i, a := range e.agents {
 		rows[i] = psRow{Name: a.Name, Kind: a.Kind, Pane: a.Pane.ID, Status: "unknown",
-			Unread: len(e.store.Unread(a.Pane.ID)), Cwd: a.Pane.Path, You: a.Pane.ID == e.me.Pane.ID}
+			Unread: len(e.store.Unread(a.Pane.ID)), SpawnedBy: a.SpawnedBy, Cwd: a.Pane.Path, You: a.Pane.ID == e.me.Pane.ID}
 		if rows[i].You {
 			rows[i].Status = "busy"
 			continue

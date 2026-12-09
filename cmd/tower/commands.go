@@ -1,38 +1,8 @@
 package main
 
 import (
-	"time"
-
 	"github.com/spf13/cobra"
 )
-
-func newSpawnCmd() *cobra.Command {
-	c := stub("spawn <agent> \"<task>\" [-- <agent args>]", "Start an agent in a new tmux window and hand it a task", cobra.MinimumNArgs(1))
-	c.Flags().String("name", "", "name for the agent (default <kind>-<n>)")
-	c.Flags().String("cwd", "", "working directory for the agent")
-	c.Flags().Bool("split", false, "open in a split pane instead of a new window")
-	return c
-}
-
-func newPeekCmd() *cobra.Command {
-	c := stub("peek <name>", "Print the last lines of an agent's screen", cobra.ExactArgs(1))
-	c.Flags().IntP("lines", "n", 40, "number of lines")
-	return c
-}
-
-func newWaitCmd() *cobra.Command {
-	c := stub("wait <name>", "Wait until an agent is idle or a reply arrives", cobra.ExactArgs(1))
-	c.Flags().Bool("idle", false, "wait until the agent is idle")
-	c.Flags().String("reply", "", "wait for a reply to this message id")
-	c.Flags().Duration("timeout", 90*time.Second, "give up after this long")
-	return c
-}
-
-func newStopCmd() *cobra.Command {
-	c := stub("stop <name>...", "Stop agents and close their panes", cobra.MinimumNArgs(1))
-	c.Flags().Bool("force", false, "close the pane at once")
-	return c
-}
 
 func newSetupCmd() *cobra.Command {
 	c := stub("setup", "Install turn hooks and pre-approve tower commands", cobra.NoArgs)

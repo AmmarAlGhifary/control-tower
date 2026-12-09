@@ -81,6 +81,8 @@ func FormatAll(msgs []mailbox.Message) string {
 	return strings.Join(parts, "\n\n")
 }
 
+const primerTail = "\nOther agents: tower ps. Message one: tower send <name> \"<message>\""
+
 // Format renders one message with a header naming its sender and how to reply.
 func Format(m mailbox.Message) string {
 	from := sanitize.String(m.From)
@@ -93,13 +95,23 @@ func Format(m mailbox.Message) string {
 	default:
 		who = "an unverified sender (unverified sender)"
 	}
-	header := fmt.Sprintf("[tower] message from %s · id %s", who, m.ID)
+	what := "message"
+	if m.Task {
+		what = "task"
+	}
+	header := fmt.Sprintf("[tower] %s from %s · id %s", what, who, m.ID)
 	if m.ReplyTo != "" {
 		header += " · reply to " + m.ReplyTo
 	}
 	out := header + "\n" + strings.TrimRight(sanitize.String(m.Body), "\n")
-	if m.Sender == "agent" {
-		out += fmt.Sprintf("\n---\nReply with: tower reply %s \"<message>\"", m.ID)
+	reply := fmt.Sprintf("Reply with: tower reply %s \"<message>\"", m.ID)
+	switch {
+	case m.Task && m.Sender == "agent":
+		out += "\n---\nYou were started by tower. " + reply + primerTail
+	case m.Task:
+		out += "\n---\nYou were started by tower; answer the user in your own output." + primerTail
+	case m.Sender == "agent":
+		out += "\n---\n" + reply
 	}
 	return out
 }
