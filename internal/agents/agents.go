@@ -24,9 +24,17 @@ const KindUnknown = "unknown"
 
 // Agent is a pane that holds an agent.
 type Agent struct {
-	Name string
-	Kind string
-	Pane tmux.Pane
+	Name      string
+	Kind      string
+	Pane      tmux.Pane
+	SpawnedBy string // empty for agents the user started by hand
+}
+
+// Spawned is what tower recorded about an agent it started; it overrides detection and naming.
+type Spawned struct {
+	Name      string
+	Kind      string
+	SpawnedBy string
 }
 
 // Errors returned by Resolve.
@@ -36,12 +44,17 @@ var (
 	ErrAmbiguous = errors.New("name matches more than one agent")
 )
 
-// Detect returns the agents among panes, named and sorted by name.
-func Detect(panes []tmux.Pane, tbl *proc.Table, argsOf func(int) []string) []Agent {
+// Detect returns the agents among panes, named and sorted by name. Spawned agents (keyed by pane
+// id) keep their recorded name and kind; others are found by process and named after their window.
+func Detect(panes []tmux.Pane, tbl *proc.Table, argsOf func(int) []string, spawned map[string]Spawned) []Agent {
 	kinds := kindsFromEnv()
 	var found []Agent
 	perWindow := map[string]int{}
 	for _, p := range panes {
+		if s, ok := spawned[p.ID]; ok {
+			found = append(found, Agent{Name: s.Name, Kind: s.Kind, Pane: p, SpawnedBy: s.SpawnedBy})
+			continue
+		}
 		kind := detectKind(tbl.Descendants(p.PID), kinds, argsOf)
 		if kind == "" {
 			continue
@@ -51,6 +64,9 @@ func Detect(panes []tmux.Pane, tbl *proc.Table, argsOf func(int) []string) []Age
 	}
 	for i := range found {
 		p := found[i].Pane
+		if found[i].Name != "" {
+			continue
+		}
 		found[i].Name = p.WindowName
 		if perWindow[windowKey(p)] > 1 {
 			found[i].Name = fmt.Sprintf("%s.%d", p.WindowName, p.PaneIndex)
