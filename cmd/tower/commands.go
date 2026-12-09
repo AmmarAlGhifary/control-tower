@@ -14,22 +14,6 @@ func newSpawnCmd() *cobra.Command {
 	return c
 }
 
-func newSendCmd() *cobra.Command {
-	c := stub("send <name> \"<msg>\"|-", "Send a message to an agent (- reads stdin)", cobra.ExactArgs(2))
-	c.Flags().String("reply-to", "", "message id this message answers")
-	return c
-}
-
-func newReplyCmd() *cobra.Command {
-	return stub("reply <id> \"<msg>\"", "Reply to whoever sent message <id>", cobra.ExactArgs(2))
-}
-
-func newPsCmd() *cobra.Command {
-	c := stub("ps", "List agents in tmux", cobra.NoArgs)
-	c.Flags().Bool("json", false, "print JSON")
-	return c
-}
-
 func newPeekCmd() *cobra.Command {
 	c := stub("peek <name>", "Print the last lines of an agent's screen", cobra.ExactArgs(1))
 	c.Flags().IntP("lines", "n", 40, "number of lines")
@@ -50,24 +34,10 @@ func newStopCmd() *cobra.Command {
 	return c
 }
 
-func newInboxCmd() *cobra.Command {
-	c := stub("inbox", "Print unread messages and mark them delivered", cobra.NoArgs)
-	c.Flags().Bool("peek", false, "print without marking delivered")
-	c.Flags().String("hook", "", "print in this agent kind's hook output format")
-	return c
-}
-
 func newSetupCmd() *cobra.Command {
 	c := stub("setup", "Install turn hooks and pre-approve tower commands", cobra.NoArgs)
 	c.Flags().Bool("dry-run", false, "print diffs, write nothing")
 	c.Flags().Bool("uninstall", false, "remove what setup added")
-	return c
-}
-
-func newLogCmd() *cobra.Command {
-	c := stub("log", "Show message history", cobra.NoArgs)
-	c.Flags().BoolP("follow", "f", false, "keep printing new messages")
-	c.Flags().String("with", "", "only messages to or from this agent")
 	return c
 }
 
