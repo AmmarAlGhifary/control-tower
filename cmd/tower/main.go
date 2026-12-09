@@ -19,8 +19,15 @@ var errNotImplemented = errors.New("not implemented yet")
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "tower:", err)
-		os.Exit(1)
+		code := 1
+		var ee *exitError
+		if errors.As(err, &ee) {
+			code = ee.code
+		}
+		if msg := err.Error(); msg != "" {
+			fmt.Fprintln(os.Stderr, "tower:", msg)
+		}
+		os.Exit(code)
 	}
 }
 
