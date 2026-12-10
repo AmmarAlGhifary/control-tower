@@ -23,11 +23,14 @@ func parseJSONObject(data []byte, path string) (map[string]any, error) {
 }
 
 func marshalJSON(m map[string]any) ([]byte, error) {
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(m); err != nil {
 		return nil, err
 	}
-	return append(b, '\n'), nil
+	return buf.Bytes(), nil
 }
 
 func jsonEqual(a, b []byte) bool {
