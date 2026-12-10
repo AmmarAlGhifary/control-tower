@@ -219,19 +219,22 @@ func (e *env) spawn(out io.Writer, r spawnRequest) error {
 	if err := e.store.Enqueue(m, &mailbox.Target{Pane: paneID, PID: pid, Name: name}); err != nil {
 		return err
 	}
-	if err := e.deliverTask(paneID, ad.Kind, m.ID, started); err != nil {
+	if err := e.deliverTask(paneID, pid, ad.Kind, m.ID, started); err != nil {
 		return err
 	}
 	if e.store.Delivered(paneID, m.ID) {
 		fmt.Fprintf(out, "spawned %s (%s) in %s · task id %s\n", name, ad.Kind, paneID, m.ID)
 		return nil
 	}
+	if err := startCourier(agents.Agent{Name: name, Kind: ad.Kind, Pane: tmux.Pane{ID: paneID, PID: pid}}, m.ID); err != nil {
+		fmt.Fprintln(os.Stderr, "tower: could not start background delivery:", err)
+	}
 	fmt.Fprintf(out, "spawned %s (%s) in %s, but it did not become ready within %s; the task is queued · task id %s\n", name, ad.Kind, paneID, readyTimeout, m.ID)
 	return &exitError{code: exitQueued}
 }
 
 // deliverTask waits until the new agent's screen has settled, then pastes its task.
-func (e *env) deliverTask(pane, kind, id string, started time.Time) error {
+func (e *env) deliverTask(pane string, pid int, kind, id string, started time.Time) error {
 	d := e.deliverer(kind)
 	for deadline := started.Add(readyTimeout); time.Now().Before(deadline); {
 		if !e.tmux.Alive(pane) {
@@ -245,7 +248,7 @@ func (e *env) deliverTask(pane, kind, id string, started time.Time) error {
 			time.Sleep(200 * time.Millisecond)
 			continue
 		}
-		if _, err := d.Flush(tmux.Pane{ID: pane}); err != nil {
+		if _, err := d.Flush(tmux.Pane{ID: pane, PID: pid}); err != nil {
 			return err
 		}
 		if e.store.Delivered(pane, id) {
@@ -261,10 +264,11 @@ func (e *env) waitIdle(out io.Writer, target agents.Agent, timeout time.Duration
 		if !e.tmux.Alive(target.Pane.ID) {
 			return fmt.Errorf("%s is gone", target.Name)
 		}
-		if idle, err := d.Idle(target.Pane.ID); err == nil && idle {
+		if idle, err := d.Idle(target.Pane); err == nil && idle {
 			fmt.Fprintf(out, "%s is idle\n", target.Name)
 			return nil
 		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	return &exitError{exitQueued, fmt.Sprintf("timed out after %s; %s is still busy", timeout, target.Name)}
 }

@@ -6,17 +6,36 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AmmarAlGhifary/control-tower/internal/adapter"
 	"github.com/AmmarAlGhifary/control-tower/internal/mailbox"
 	"github.com/AmmarAlGhifary/control-tower/internal/sanitize"
 	"github.com/AmmarAlGhifary/control-tower/internal/tmux"
 )
 
+// typingWindow is how recently a user's key press blocks a paste into the pane they look at.
+const typingWindow = 2 * time.Second
+
+// State is whether a pane can take a paste now.
+type State string
+
+// States returned by Check.
+const (
+	Idle    State = "idle"
+	Busy    State = "busy"
+	Blocked State = "blocked" // a permission prompt is open or the user is typing
+)
+
+// Check is a pane's state and why.
+type Check struct {
+	State State
+	Why   string
+}
+
 // Deliverer pastes messages into panes.
 type Deliverer struct {
-	Tmux        tmux.Server
-	Store       *mailbox.Store
-	Quiet       time.Duration // the screen must stay unchanged this long to count as idle
-	SubmitDelay time.Duration // between the paste and Enter
+	Tmux    tmux.Server
+	Store   *mailbox.Store
+	Adapter adapter.Adapter // Quiet is the time the screen must stay unchanged to count as idle
 }
 
 // Flush pastes every unread message for pane, oldest first, if the pane is idle. It returns
@@ -32,8 +51,8 @@ func (d Deliverer) Flush(pane tmux.Pane) ([]string, error) {
 	if len(d.Store.Unread(pane.ID)) == 0 {
 		return nil, nil
 	}
-	idle, err := d.Idle(pane.ID)
-	if err != nil || !idle {
+	c, err := d.Check(pane)
+	if err != nil || c.State != Idle {
 		return nil, err
 	}
 	var won []mailbox.Message
@@ -48,7 +67,7 @@ func (d Deliverer) Flush(pane tmux.Pane) ([]string, error) {
 	if pane.InMode {
 		_ = d.Tmux.LeaveMode(pane.ID)
 	}
-	if err := d.Tmux.Paste(pane.ID, FormatAll(won), d.SubmitDelay, true); err != nil {
+	if err := d.Tmux.Paste(pane.ID, d.Adapter.Flatten(FormatAll(won)), d.Adapter.SubmitDelay, true); err != nil {
 		for _, m := range won {
 			d.Store.Unclaim(pane.ID, m.ID)
 		}
@@ -61,15 +80,60 @@ func (d Deliverer) Flush(pane tmux.Pane) ([]string, error) {
 	return ids, nil
 }
 
-// Idle reports whether the pane's screen stays unchanged for the quiet period.
-func (d Deliverer) Idle(pane string) (bool, error) {
-	before, err := d.Tmux.Capture(pane, 0)
+// Idle reports whether the pane can take a paste now.
+func (d Deliverer) Idle(pane tmux.Pane) (bool, error) {
+	c, err := d.Check(pane)
+	return err == nil && c.State == Idle, err
+}
+
+// Check decides whether a pane can take a paste, most reliable signal first: a permission prompt
+// or the user typing blocks it; then the state the agent's turn hooks reported (a busy that went
+// stale on a quiet, ready screen counts as idle); without hooks, a screen that stays unchanged for
+// the quiet period and shows the agent's empty prompt.
+func (d Deliverer) Check(pane tmux.Pane) (Check, error) {
+	before, err := d.Tmux.Capture(pane.ID, 0)
 	if err != nil {
-		return false, err
+		return Check{}, err
 	}
-	time.Sleep(d.Quiet)
-	after, err := d.Tmux.Capture(pane, 0)
-	return err == nil && before == after, err
+	if c, blocked := d.blocked(pane.ID, before); blocked {
+		return c, nil
+	}
+	st, hooked := d.Store.GetStatus(pane.ID, pane.PID)
+	if hooked && st.State == mailbox.StateIdle {
+		return Check{Idle, "turn ended (hook)"}, nil
+	}
+	stale := hooked && d.Adapter.StaleBusy > 0 && time.Since(st.At) >= d.Adapter.StaleBusy
+	if hooked && !stale {
+		return Check{Busy, "turn running (hook)"}, nil
+	}
+	time.Sleep(d.Adapter.Quiet)
+	after, err := d.Tmux.Capture(pane.ID, 0)
+	if err != nil {
+		return Check{}, err
+	}
+	if before != after {
+		return Check{Busy, "screen changing"}, nil
+	}
+	if c, blocked := d.blocked(pane.ID, after); blocked {
+		return c, nil
+	}
+	if !d.Adapter.IsReady(after) {
+		return Check{Busy, "not at its prompt"}, nil
+	}
+	if stale {
+		return Check{Idle, "hook busy went stale"}, nil
+	}
+	return Check{Idle, "screen quiet"}, nil
+}
+
+func (d Deliverer) blocked(pane, screen string) (Check, bool) {
+	if p := d.Adapter.Blocking(screen); p != "" {
+		return Check{Blocked, "prompt on screen: " + p}, true
+	}
+	if d.Tmux.RecentInput(pane, typingWindow) {
+		return Check{Blocked, "user is typing"}, true
+	}
+	return Check{}, false
 }
 
 // FormatAll renders several messages as one prompt, each with its own header.

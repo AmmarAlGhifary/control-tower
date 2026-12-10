@@ -18,6 +18,7 @@ import (
 const (
 	exitQueued  = 2
 	exitUnknown = 3
+	exitLimited = 4
 )
 
 // exitError ends the command with a specific exit code; an empty msg prints nothing.
@@ -92,9 +93,13 @@ func (e *env) targets() []mailbox.Target {
 }
 
 func (e *env) deliverer(kind string) deliver.Deliverer {
-	quiet := adapter.ForKind(kind).Quiet
+	return newDeliverer(e.tmux, e.store, kind)
+}
+
+func newDeliverer(srv tmux.Server, store *mailbox.Store, kind string) deliver.Deliverer {
+	ad := adapter.ForKind(kind)
 	if ms, err := strconv.Atoi(os.Getenv("TOWER_QUIET_MS")); err == nil && ms > 0 {
-		quiet = time.Duration(ms) * time.Millisecond
+		ad.Quiet = time.Duration(ms) * time.Millisecond
 	}
-	return deliver.Deliverer{Tmux: e.tmux, Store: e.store, Quiet: quiet, SubmitDelay: 150 * time.Millisecond}
+	return deliver.Deliverer{Tmux: srv, Store: store, Adapter: ad}
 }
