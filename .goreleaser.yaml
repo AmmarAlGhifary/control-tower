@@ -1,0 +1,22 @@
+version: 2
+project_name: tower
+
+builds:
+  - id: tower
+    main: ./cmd/tower
+    binary: tower
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+# Homebrew tap publishing (ammaralghifary/tap) is added in M6.
