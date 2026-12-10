@@ -36,7 +36,7 @@ func testOpts(home string, installed ...string) Options {
 func TestSetupAndUninstallRoundTripEmptyHome(t *testing.T) {
 	home := t.TempDir()
 	var out, errBuf bytes.Buffer
-	opts := testOpts(home, "claude", "gemini", "codex")
+	opts := testOpts(home, "claude", "gemini", "agy", "codex")
 	opts.In = strings.NewReader("y\n")
 	opts.Out = &out
 	opts.Err = &errBuf
@@ -55,6 +55,7 @@ func TestSetupAndUninstallRoundTripEmptyHome(t *testing.T) {
 	for _, p := range []string{
 		filepath.Join(home, ".claude", "settings.json"),
 		filepath.Join(home, ".gemini", "policies", "tower.toml"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
 		filepath.Join(home, ".codex", "rules", "tower.rules"),
 	} {
 		data, err := os.ReadFile(p)
@@ -87,6 +88,8 @@ func TestSetupAndUninstallRoundTripEmptyHome(t *testing.T) {
 		filepath.Join(home, ".claude", "settings.json"),
 		filepath.Join(home, ".gemini", "settings.json"),
 		filepath.Join(home, ".gemini", "policies", "tower.toml"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
+		filepath.Join(home, ".gemini", "config", "hooks.json"),
 		filepath.Join(home, ".codex", "hooks.json"),
 		filepath.Join(home, ".codex", "config.toml"),
 		filepath.Join(home, ".codex", "rules", "tower.rules"),
@@ -102,14 +105,18 @@ func TestSetupAndUninstallByteIdenticalExistingConfigs(t *testing.T) {
 
 	claudeOrig := []byte("{\n  \"theme\": \"dark\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  }\n}\n")
 	geminiOrig := []byte("{\n  \"general\": { \"vimMode\": true }\n}\n")
+	agySettingsOrig := []byte("{\n  \"agentMode\": \"auto\",\n  \"permissions\": {\n    \"allow\": [\n      \"command(git status)\"\n    ]\n  }\n}\n")
+	agyHooksOrig := []byte("{\n  \"other\": { \"Stop\": [] }\n}\n")
 	codexHooksOrig := []byte("{\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          { \"type\": \"command\", \"command\": \"echo user-hook\" }\n        ]\n      }\n    ]\n  }\n}\n")
 	codexCfgOrig := []byte("# user comment\nmodel = \"gpt-5\"\n")
 
 	files := map[string][]byte{
-		filepath.Join(home, ".claude", "settings.json"): claudeOrig,
-		filepath.Join(home, ".gemini", "settings.json"): geminiOrig,
-		filepath.Join(home, ".codex", "hooks.json"):     codexHooksOrig,
-		filepath.Join(home, ".codex", "config.toml"):    codexCfgOrig,
+		filepath.Join(home, ".claude", "settings.json"):                    claudeOrig,
+		filepath.Join(home, ".gemini", "settings.json"):                    geminiOrig,
+		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"): agySettingsOrig,
+		filepath.Join(home, ".gemini", "config", "hooks.json"):             agyHooksOrig,
+		filepath.Join(home, ".codex", "hooks.json"):                        codexHooksOrig,
+		filepath.Join(home, ".codex", "config.toml"):                       codexCfgOrig,
 	}
 	for p, data := range files {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -121,7 +128,7 @@ func TestSetupAndUninstallByteIdenticalExistingConfigs(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
-	opts := testOpts(home, "claude", "gemini", "codex")
+	opts := testOpts(home, "claude", "gemini", "agy", "codex")
 	opts.In = strings.NewReader("y\n")
 	opts.Out = &out
 	opts.Err = &errBuf
