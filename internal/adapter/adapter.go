@@ -52,6 +52,7 @@ type Adapter struct {
 var Hooks = map[string]struct{ TurnStart, TurnEnd, Interrupt string }{
 	"claude": {"UserPromptSubmit", "Stop", ""},
 	"gemini": {"BeforeAgent", "AfterAgent", ""},
+	"agy":    {"PreInvocation", "Stop", ""},
 	"codex":  {"UserPromptSubmit", "Stop", "Interrupt"},
 }
 
@@ -82,6 +83,17 @@ func defaults() map[string]Adapter {
 				`(?i)apply this change\?`,
 				`(?i)waiting for user confirmation`,
 				`(?m)^\s*│?\s*●\s*1\.\s+(Yes|Allow)`,
+				`(?i)do you trust (this|the files in this) folder`,
+			),
+		},
+		"agy": {
+			Kind: "agy", Command: []string{"agy"}, QuitText: "/exit", Quiet: quiet, SubmitDelay: submit,
+			PasteMode: PasteBracketed, HookDecision: "continue", StaleBusy: stale,
+			Ready: re(`(?m)^\s*[>❯][ \x{a0}]`),
+			Busy:  re(`(?i)esc to (interrupt|cancel)`),
+			Prompts: res(
+				`(?i)allow execution`,
+				`(?i)do you want to (proceed|allow)`,
 				`(?i)do you trust (this|the files in this) folder`,
 			),
 		},

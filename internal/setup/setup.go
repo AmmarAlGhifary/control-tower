@@ -107,6 +107,13 @@ func Run(opts Options) error {
 		}
 		changes = append(changes, c...)
 	}
+	if opts.Uninstall || opts.hasBinary("agy") {
+		c, cerr := agyChanges(opts)
+		if cerr != nil {
+			return cerr
+		}
+		changes = append(changes, c...)
+	}
 	if opts.Uninstall || opts.hasBinary("codex") {
 		c, cerr := codexChanges(opts)
 		if cerr != nil {
