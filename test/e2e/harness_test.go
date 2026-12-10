@@ -57,6 +57,8 @@ func newWorld(t *testing.T) *world {
 		"TOWER_TMUX=-L " + sock,
 		"TOWER_EXTRA_AGENTS=fakeagent",
 		"TOWER_QUIET_MS=300",
+		"TOWER_RATE_LIMIT=1000",
+		"XDG_CONFIG_HOME=" + dir,
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 	w := &world{t: t, dumped: map[string]bool{}, dir: dir, env: env, tmux: tmux.Server{Socket: sock, Config: "/dev/null", Env: env}}

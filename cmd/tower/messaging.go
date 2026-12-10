@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -19,7 +20,13 @@ import (
 	"github.com/AmmarAlGhifary/control-tower/internal/mailbox"
 )
 
-const sendExitCodes = `Exit codes: 0 delivered, 2 queued (target busy or not running yet), 3 unknown target, 1 other error.`
+const sendExitCodes = `Exit codes: 0 delivered, 2 queued (target busy or not running yet), 3 unknown target,
+4 rate limited (more than 20 messages a minute to one agent), 1 other error.`
+
+const (
+	rateLimit  = 20
+	rateWindow = time.Minute
+)
 
 func newSendCmd() *cobra.Command {
 	var replyTo string
@@ -109,7 +116,7 @@ func newInboxCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if hook != "" {
-				return errNotImplemented
+				return hookInbox(cmd.OutOrStdout(), hook)
 			}
 			e, err := loadEnv()
 			if err != nil {
@@ -180,6 +187,13 @@ func newLogCmd() *cobra.Command {
 	return c
 }
 
+func maxPerMinute() int {
+	if n, err := strconv.Atoi(os.Getenv("TOWER_RATE_LIMIT")); err == nil && n > 0 {
+		return n
+	}
+	return rateLimit
+}
+
 // send stores a message for name and delivers it at once if the target is idle.
 func (e *env) send(out io.Writer, name, body, replyTo string) error {
 	target, err := agents.Resolve(name, e.agents, e.panes)
@@ -190,6 +204,14 @@ func (e *env) send(out io.Writer, name, body, replyTo string) error {
 	}
 	if err == nil && target.Pane.ID == e.me.Pane.ID {
 		return fmt.Errorf("%s is this pane; an agent cannot message itself", name)
+	}
+
+	toPane := ""
+	if err == nil {
+		toPane = target.Pane.ID
+	}
+	if n := e.store.SentWithin(e.me.Name, e.me.Pane.ID, name, toPane, rateWindow); n >= maxPerMinute() {
+		return &exitError{exitLimited, fmt.Sprintf("rate limited: %d messages to %s in the last minute (limit %d); wait and batch them", n, name, maxPerMinute())}
 	}
 
 	m := &mailbox.Message{
@@ -216,6 +238,9 @@ func (e *env) send(out io.Writer, name, body, replyTo string) error {
 	if e.store.Delivered(target.Pane.ID, m.ID) {
 		fmt.Fprintf(out, "delivered to %s · id %s\n", target.Name, m.ID)
 		return nil
+	}
+	if err := startCourier(target, m.ID); err != nil {
+		fmt.Fprintln(os.Stderr, "tower: could not start background delivery:", err)
 	}
 	fmt.Fprintf(out, "queued for %s (busy) · id %s\n", target.Name, m.ID)
 	return &exitError{code: exitQueued}
@@ -255,8 +280,8 @@ func (e *env) psRows() []psRow {
 		wg.Add(1)
 		go func(i int, a agents.Agent) {
 			defer wg.Done()
-			if idle, err := e.deliverer(a.Kind).Idle(a.Pane.ID); err == nil {
-				rows[i].Status = map[bool]string{true: "idle", false: "busy"}[idle]
+			if c, err := e.deliverer(a.Kind).Check(a.Pane); err == nil {
+				rows[i].Status = string(c.State)
 			}
 		}(i, a)
 	}
