@@ -44,6 +44,7 @@ type Message struct {
 	ToPane    string `json:"to_pane,omitempty"`
 	Body      string `json:"body"`
 	ReplyTo   string `json:"reply_to,omitempty"`
+	Task      bool   `json:"task,omitempty"` // the first message to a spawned agent
 	CreatedAt string `json:"created_at"`
 }
 

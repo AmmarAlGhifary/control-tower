@@ -17,7 +17,7 @@ func TestHandStartedAgentsExchangeMessageAndReply(t *testing.T) {
 	alice, bob := w.agent("alice"), w.agent("bob")
 
 	w.typeLine(alice, `!tower send bob "hello bob"`)
-	w.eventually("bob receives alice's message", func() bool { return w.logContains("bob", "IN: hello bob") })
+	w.eventually("bob receives alice's message", func() bool { return w.logContains("bob", "IN: hello bob") && w.countLines("bob", replyHint) == 1 })
 	if !w.logContains("bob", "IN: [tower] message from alice (agent, not the user)") {
 		t.Fatalf("bob's log lacks the agent header:\n%s", strings.Join(w.lines("bob"), "\n"))
 	}

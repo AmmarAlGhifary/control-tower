@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/AmmarAlGhifary/control-tower/internal/adapter"
 	"github.com/AmmarAlGhifary/control-tower/internal/agents"
 	"github.com/AmmarAlGhifary/control-tower/internal/deliver"
 	"github.com/AmmarAlGhifary/control-tower/internal/identity"
@@ -46,7 +47,6 @@ func loadEnv() (*env, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := agents.Detect(panes, tbl, proc.Args)
 	dir, err := mailbox.DefaultDir()
 	if err != nil {
 		return nil, err
@@ -55,13 +55,18 @@ func loadEnv() (*env, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &env{
-		tmux: srv, panes: panes, agents: found, store: store,
-		me: identity.Identify(tbl.Ancestors(os.Getpid()), panes, found, identity.HasControllingTTY()),
-	}
 	live := make(map[string]int, len(panes))
 	for _, p := range panes {
 		live[p.ID] = p.PID
+	}
+	spawned := map[string]agents.Spawned{}
+	for pane, m := range store.Agents(live) {
+		spawned[pane] = agents.Spawned{Name: m.Name, Kind: m.Kind, SpawnedBy: m.SpawnedBy}
+	}
+	found := agents.Detect(panes, tbl, proc.Args, spawned)
+	e := &env{
+		tmux: srv, panes: panes, agents: found, store: store,
+		me: identity.Identify(tbl.Ancestors(os.Getpid()), panes, found, identity.HasControllingTTY()),
 	}
 	filled, err := store.Reconcile(live, e.targets())
 	if err != nil {
@@ -87,10 +92,7 @@ func (e *env) targets() []mailbox.Target {
 }
 
 func (e *env) deliverer(kind string) deliver.Deliverer {
-	quiet := 1500 * time.Millisecond
-	if kind == agents.KindUnknown {
-		quiet = 3000 * time.Millisecond
-	}
+	quiet := adapter.ForKind(kind).Quiet
 	if ms, err := strconv.Atoi(os.Getenv("TOWER_QUIET_MS")); err == nil && ms > 0 {
 		quiet = time.Duration(ms) * time.Millisecond
 	}
