@@ -43,7 +43,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newSpawnCmd(), newSendCmd(), newReplyCmd(), newPsCmd(), newPeekCmd(),
 		newWaitCmd(), newStopCmd(), newInboxCmd(), newSetupCmd(), newLogCmd(),
-		newStatusCmd(),
+		newStatusCmd(), newCourierCmd(),
 	)
 	return root
 }

@@ -11,12 +11,6 @@ func newSetupCmd() *cobra.Command {
 	return c
 }
 
-func newStatusCmd() *cobra.Command {
-	c := stub("status idle|busy", "Record this agent's status (used by hooks)", cobra.ExactArgs(1))
-	c.Hidden = true
-	return c
-}
-
 func stub(use, short string, args cobra.PositionalArgs) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
