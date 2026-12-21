@@ -15,8 +15,6 @@ var (
 	date    = "unknown"
 )
 
-var errNotImplemented = errors.New("not implemented yet")
-
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
 		code := 1
@@ -43,7 +41,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newSpawnCmd(), newSendCmd(), newReplyCmd(), newPsCmd(), newPeekCmd(),
 		newWaitCmd(), newStopCmd(), newInboxCmd(), newSetupCmd(), newLogCmd(),
-		newStatusCmd(), newCourierCmd(),
+		newStatusCmd(), newCourierCmd(), newAgentsHelpTopic(),
 	)
 	return root
 }
